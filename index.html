@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圆台展开 · 扇环计算器</title>
+<style>
+:root{
+  color-scheme: light dark;
+  --bg:#f4f6f9; --panel:#ffffff; --ink:#1b1f24; --muted:#69707b; --line:#e2e6eb;
+  --accent:#2f6df6; --accent-soft:rgba(47,109,246,.10); --on-accent:#ffffff;
+  --err:#b91c1c; --err-bg:#fee2e2; --warn:#a16207; --warn-bg:#fef3c7;
+  --draw-stroke:#2f6df6; --draw-inner:#e0672f; --draw-dim:#7c3aed;
+  --draw-fill:rgba(47,109,246,.12);
+  --shadow:0 1px 2px rgba(16,24,40,.05),0 6px 20px -12px rgba(16,24,40,.25);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#111417; --panel:#191d22; --ink:#e7eaef; --muted:#96a0ad; --line:#2a3138;
+    --accent:#7aa7ff; --accent-soft:rgba(122,167,255,.14); --on-accent:#0d1220;
+    --err:#f87171; --err-bg:#3a1717; --warn:#fbbf24; --warn-bg:#3a2c0b;
+    --draw-stroke:#7aa7ff; --draw-inner:#ffa26b; --draw-dim:#c4b5fd;
+    --draw-fill:rgba(122,167,255,.15);
+    --shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px -14px rgba(0,0,0,.8);
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font:14px/1.55 system-ui,-apple-system,"Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+header{padding:20px 22px 4px;max-width:1720px;margin:0 auto}
+h1{font-size:17px;margin:0 0 3px;font-weight:650;letter-spacing:.2px}
+.sub{color:var(--muted);font-size:12.5px;margin:0}
+
+.layout{
+  display:grid; gap:14px; padding:14px 22px 26px; max-width:1720px; margin:0 auto;
+  grid-template-columns:330px minmax(360px,1fr) 372px; align-items:start;
+}
+@media (max-width:1280px){
+  .layout{grid-template-columns:330px minmax(0,1fr)}
+  .card.results{grid-column:1 / -1}
+  .card.results .rlist{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0 18px}
+}
+@media (max-width:820px){
+  .layout{grid-template-columns:1fr;padding:12px}
+  .card.results{grid-column:auto}
+  .card.results .rlist{grid-template-columns:1fr}
+}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;box-shadow:var(--shadow)}
+
+.toolbar{display:flex;align-items:center;gap:7px;margin-bottom:10px}
+.tool-title{font-size:13px;font-weight:650;letter-spacing:.3px}
+.spacer{flex:1}
+
+button.btn{
+  border:1px solid var(--line); background:var(--bg); color:var(--ink);
+  border-radius:8px; padding:6px 11px; font:inherit; font-size:12.5px; cursor:pointer;
+  transition:border-color .15s,color .15s,background .15s;
+}
+button.btn:hover{border-color:var(--accent);color:var(--accent)}
+button.btn:active{transform:translateY(.5px)}
+button.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.btn.primary:hover{filter:brightness(1.05);color:var(--on-accent)}
+button.btn.wide{width:100%;margin-top:10px}
+
+.field{margin-top:11px}
+.field:first-child{margin-top:0}
+.field>label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:5px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.grid2 .field{margin-top:0}
+
+input[type=text],select{
+  width:100%; padding:7px 10px; border:1px solid var(--line); border-radius:8px;
+  background:var(--bg); color:var(--ink); font:inherit; font-variant-numeric:tabular-nums;
+}
+input[type=text]:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 15px) 52%,calc(100% - 10px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:28px}
+
+.seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--bg)}
+.seg button{
+  flex:1;border:0;background:transparent;color:var(--muted);padding:7px 3px;
+  font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap;
+}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:650}
+
+.checks{display:flex;flex-direction:column;gap:6px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+.check{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);cursor:pointer}
+.check input{accent-color:var(--accent);margin:0}
+
+.canvas-wrap{position:relative;height:min(64vh,600px);min-height:400px;border-radius:10px;overflow:hidden;background:var(--panel)}
+#drawing{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#drawing.grabbing{cursor:grabbing}
+.hint{color:var(--muted);font-size:11.5px;margin-top:8px;text-align:center}
+.canvas-empty{
+  position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+  color:var(--muted);font-size:13px;pointer-events:none;
+}
+.canvas-empty.on{display:flex}
+
+.rlist{display:block}
+.rrow{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  padding:5px 8px;border-radius:7px;cursor:pointer;font-variant-numeric:tabular-nums;
+  transition:background .12s;
+}
+.rrow:hover{background:var(--accent-soft)}
+.rrow .k{color:var(--muted);font-size:12.8px;flex:1;min-width:0}
+.rrow .k em{font-style:normal;color:var(--muted);opacity:.75;font-size:11.5px;margin-left:6px}
+.rrow .v{font-weight:600;font-size:13.2px;white-space:nowrap}
+.rrow.key{background:var(--accent-soft);margin:2px 0}
+.rrow.key .k{color:var(--ink);font-weight:600}
+.rrow.key .v{color:var(--accent)}
+
+.msg{padding:8px 11px;border-radius:9px;font-size:12.5px;margin-top:8px;line-height:1.5}
+.msg.err{background:var(--err-bg);color:var(--err)}
+.msg.warn{background:var(--warn-bg);color:var(--warn)}
+.msg.info{background:var(--accent-soft);color:var(--accent)}
+
+#toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);
+  background:var(--ink);color:var(--panel);padding:8px 16px;border-radius:999px;
+  font-size:12.5px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:50;
+}
+#toast.on{opacity:.94;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>圆台展开 · 扇环计算器</h1>
+  <p class="sub">输入上下底周长（或直径 / 半径）与母线（或高），自动求出展开扇环的内外半径、圆心角、弦长与面积，并绘制可导出的 SVG 图形。</p>
+</header>
+
+<main class="layout">
+
+  <!-- ================= 输入 ================= -->
+  <section class="card inputs">
+    <div class="field">
+      <label>已知条件</label>
+      <div class="seg" id="segMode">
+        <button data-v="l" class="on">周长 + 母线</button>
+        <button data-v="h">周长 + 高</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>底圆给出的是</label>
+      <div class="seg" id="segDim">
+        <button data-v="circ" class="on">周长</button>
+        <button data-v="diam">直径</button>
+        <button data-v="rad">半径</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="inB" id="lbB">下底周长</label>
+      <input id="inB" type="text" inputmode="decimal" value="60" autocomplete="off" spellcheck="false">
+    </div>
+
+    <div class="field">
+      <label for="inA" id="lbA">上底周长（圆锥填 0）</label>
+      <input id="inA" type="text" inputmode="decimal" value="30" autocomplete="off" spellcheck="false">
+    </div>
+
+    <button class="btn wide" id="btnSwap">⇅ 交换上下底</button>
+
+    <div class="field">
+      <label for="inC" id="lbC">母线 l</label>
+      <input id="inC" type="text" inputmode="decimal" value="13" autocomplete="off" spellcheck="false">
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label for="selUnit">单位</label>
+        <select id="selUnit">
+          <option value="mm">mm</option>
+          <option value="cm">cm</option>
+          <option value="m">m</option>
+          <option value="none">无单位</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="inScale">出图比例 1 :</label>
+        <input id="inScale" type="text" inputmode="decimal" value="1" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="checks">
+      <label class="check"><input type="checkbox" id="ckNotes" checked> 图中显示参数注记</label>
+      <label class="check"><input type="checkbox" id="ckAxis" checked> 标注母线（径向尺寸）</label>
+    </div>
+  </section>
+
+  <!-- ================= 图形 ================= -->
+  <section class="card canvas">
+    <div class="toolbar">
+      <span class="tool-title">展开图</span>
+      <div class="spacer"></div>
+      <button class="btn" id="btnZin" title="放大">＋</button>
+      <button class="btn" id="btnZout" title="缩小">－</button>
+      <button class="btn" id="btnFit">适应窗口</button>
+      <button class="btn primary" id="btnSvg">下载 SVG</button>
+    </div>
+    <div class="canvas-wrap">
+      <svg id="drawing" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="canvas-empty" id="emptyMsg">请填写有效的已知条件</div>
+    </div>
+    <div class="hint">滚轮缩放 · 按住拖拽平移 · 双击复位</div>
+  </section>
+
+  <!-- ================= 数据 ================= -->
+  <section class="card results">
+    <div class="toolbar">
+      <span class="tool-title">几何数据</span>
+      <div class="spacer"></div>
+      <button class="btn" id="btnCopyAll">复制全部</button>
+    </div>
+    <div class="rlist" id="rlist"></div>
+    <div id="msgs"></div>
+  </section>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+'use strict';
+
+var TAU = Math.PI * 2;
+function $(s){ return document.querySelector(s); }
+
+var elB = $('#inB'), elA = $('#inA'), elC = $('#inC');
+var svgEl = $('#drawing'), rlistEl = $('#rlist'), msgsEl = $('#msgs');
+
+var state = { mode:'l', dim:'circ', unit:'mm', showNotes:true, showAxis:true };
+var fitView = null;   // 自适应视图（用于导出）
+var view = null;      // 当前视图（缩放/平移后）
+var lastModel = null;
+
+/* ------------------------------------------------------------------ */
+/* 基础工具                                                             */
+/* ------------------------------------------------------------------ */
+var UNIT_MM = { mm:1, cm:10, m:1000, none:1 };
+
+function unitLabel(){ return state.unit === 'none' ? '' : state.unit; }
+
+function readNum(el){
+  var s = String(el.value).trim().replace(/[\s,，]/g,'').replace(/。/g,'.').replace(/．/g,'.');
+  if(s === '') return NaN;
+  var v = Number(s);
+  return isFinite(v) ? v : NaN;
+}
+
+function scaleVal(){
+  var v = readNum($('#inScale'));
+  return (isFinite(v) && v > 0) ? v : 1;
+}
+
+function fmt(x, sig){
+  if(!isFinite(x)) return '—';
+  var a = Math.abs(x);
+  if(a === 0) return '0';
+  if(sig == null) sig = a >= 1000 ? 5 : 4;
+  var s = x.toPrecision(sig);
+  if(s.indexOf('e') >= 0) return s;
+  if(s.indexOf('.') >= 0) s = s.replace(/0+$/,'').replace(/\.$/,'');
+  return s;
+}
+
+function nr(v){
+  if(!isFinite(v)) return '0';
+  var r = Math.round(v * 1e6) / 1e6;
+  return (r === 0 ? '0' : String(r));
+}
+
+function esc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function colors(){
+  var cs = getComputedStyle(document.body);
+  function g(n){ return cs.getPropertyValue(n).trim() || '#888'; }
+  return {
+    ink:g('--ink'), muted:g('--muted'), panel:g('--panel'), line:g('--line'),
+    stroke:g('--draw-stroke'), inner:g('--draw-inner'), dim:g('--draw-dim'), fill:g('--draw-fill')
+  };
+}
+
+var toastTimer;
+function toast(msg){
+  var t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove('on'); }, 1400);
+}
+
+function copyText(txt){
+  function fallback(){
+    var ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.position = 'fixed'; ta.style.top = '-100px'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch(e){ ok = false; }
+    ta.remove();
+    toast(ok ? '已复制' : '复制失败');
+  }
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(txt).then(function(){ toast('已复制'); }, fallback);
+  } else {
+    fallback();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 计算                                                                 */
+/* ------------------------------------------------------------------ */
+function computeModel(){
+  var errs = [], warns = [], infos = [];
+  var word = { circ:'周长', diam:'直径', rad:'半径' }[state.dim];
+  var vB = readNum(elB), vA = readNum(elA), vC = readNum(elC);
+  var cName = state.mode === 'l' ? '母线 l' : '高 h';
+
+  if(!(vB > 0)) errs.push('下底' + word + '：请填写大于 0 的数值');
+  if(!(vA >= 0)) errs.push('上底' + word + '：请填写数值（圆锥请填 0）');
+  if(!(vC > 0)) errs.push(cName + '：请填写大于 0 的数值');
+  if(errs.length) return { ok:false, errs:errs, warns:warns, infos:infos };
+
+  var kf = state.dim === 'circ' ? 1 : state.dim === 'diam' ? Math.PI : TAU;
+  var Cb = vB * kf, Ct = vA * kf;
+  var R = Cb / TAU, r = Ct / TAU;
+  var dr = R - r;
+
+  if(dr < -1e-12 * Math.max(1, R)){
+    errs.push('上底不能大于下底。可点击“⇅ 交换上下底”后再计算。');
+    return { ok:false, errs:errs, warns:warns, infos:infos };
+  }
+
+  var l = state.mode === 'l' ? vC : Math.hypot(vC, Math.max(dr, 0));
+  var h = state.mode === 'h' ? vC : Math.sqrt(Math.max(0, l*l - dr*dr));
+  if(!(l > 0)){
+    errs.push('母线必须大于 0');
+    return { ok:false, errs:errs, warns:warns, infos:infos };
+  }
+
+  var base = { ok:true, Cb:Cb, Ct:Ct, R:R, r:r, l:l, h:h, errs:errs, warns:warns, infos:infos };
+
+  /* --- 圆柱：上下底相等 --- */
+  if(dr <= 1e-12 * Math.max(1, R)){
+    infos.push('上下底相等，展开图为矩形：长 = 下底周长，宽 = 母线。');
+    base.kind = 'cylinder';
+    base.Lo = Infinity; base.Li = Infinity;
+    base.theta = 0; base.deg = 0;
+    base.area = Cb * l;
+    base.outerChord = 0; base.innerChord = 0;
+    base.bbox = { x0:-Cb/2, y0:-l, x1:Cb/2, y1:0, w:Cb, h:l };
+    return base;
+  }
+
+  if(l < dr * (1 - 1e-12)){
+    errs.push('母线 l 太小：必须 ≥ R − r = ' + fmt(dr) + '（否则该圆台不存在）');
+    return { ok:false, errs:errs, warns:warns, infos:infos };
+  }
+
+  var theta = (Cb - Ct) / l;
+  var Lo = R * l / dr;
+  var Li = r * l / dr;
+  var deg = theta * 180 / Math.PI;
+  var half = theta / 2;
+
+  base.kind = r === 0 ? 'cone' : (theta > TAU - 1e-6 ? 'washer' : 'frustum');
+  base.Lo = Lo; base.Li = Li;
+  base.theta = theta; base.deg = deg;
+  base.area = Math.PI * l * (R + r);
+  base.outerChord = 2 * Lo * Math.sin(half);
+  base.innerChord = 2 * Li * Math.sin(half);
+
+  /* 外接矩形（解析计算）：扇环关于竖直轴对称，x 中心恒为 0 */
+  var cosH = Math.cos(half);
+  var xMax = Lo * (half <= Math.PI/2 ? Math.sin(half) : 1);
+  var yTop = -Lo;
+  var yBot = Math.max(-Lo * cosH, -Li * cosH);
+  base.bbox = { x0:-xMax, x1:xMax, y0:yTop, y1:yBot, w:2*xMax, h:yBot-yTop };
+
+  if(r === 0) infos.push('上底退化为一点 → 圆锥，展开图为整扇形（内半径 0）。');
+  if(base.kind === 'washer') infos.push('圆心角接近 360°，展开图几乎是一个完整圆环。');
+  if(theta < 0.05) warns.push('圆心角很小（不足 3°），扇环近似矩形，内外半径会非常大。');
+
+  return base;
+}
+
+/* ------------------------------------------------------------------ */
+/* 绘图                                                                 */
+/* ------------------------------------------------------------------ */
+function estWidth(s, size){
+  var w = 0;
+  for(var i = 0; i < s.length; i++){
+    var ch = s[i];
+    w += /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef\u2010-\u201f]/.test(ch) ? 1 : 0.56;
+  }
+  return w * size;
+}
+
+function buildNotes(d, ul){
+  var L = [];
+  var isRect = d.kind === 'cylinder';
+  L.push(isRect ? '圆柱面展开（矩形）' : '圆台展开图（扇环）');
+  L.push('下底周长 ' + fmt(d.Cb) + ul + '   上底周长 ' + fmt(d.Ct) + ul);
+  L.push('母线 l = ' + fmt(d.l) + ul + '   高 h = ' + fmt(d.h) + ul);
+  if(isRect){
+    L.push('矩形长 = ' + fmt(d.Cb) + ul + '   宽 = ' + fmt(d.l) + ul);
+  } else {
+    L.push('外半径 R外 = ' + fmt(d.Lo) + ul + '   内半径 R内 = ' + fmt(d.Li) + ul);
+    L.push('圆心角 θ = ' + fmt(d.deg) + '° = ' + fmt(d.theta) + ' rad');
+    L.push('外弧长 = ' + fmt(d.Cb) + ul + '   内弧长 = ' + fmt(d.Ct) + ul);
+  }
+  L.push('单位：' + (ul || '未指定') + '    出图比例 1:' + fmt(scaleVal()));
+  return L;
+}
+
+function buildDrawing(d){
+  var c = colors();
+  var ul = unitLabel();
+  var b = d.bbox;
+  var k = Math.max(b.w, b.h) || 1;
+
+  var fs   = k * 0.032;
+  var fsS  = k * 0.026;
+  var noteFs = k * 0.024;
+  var sw1  = k * 0.0042;
+  var sw2  = k * 0.0016;
+  var pad  = k * 0.11;
+
+  var FONT = "system-ui,-apple-system,'Noto Sans CJK SC','Microsoft YaHei',sans-serif";
+  function T(x, y, s, opt){
+    opt = opt || {};
+    return '<text x="' + nr(x) + '" y="' + nr(y) + '"'
+      + ' fill="' + (opt.fill || c.ink) + '"'
+      + ' font-size="' + nr(opt.size || fs) + '"'
+      + ' font-weight="' + (opt.weight || 400) + '"'
+      + ' text-anchor="' + (opt.anchor || 'start') + '"'
+      + ' font-family="' + FONT + '"'
+      + '>' + esc(s) + '</text>';
+  }
+  function P(rad, phi){ return [rad * Math.sin(phi), -rad * Math.cos(phi)]; }
+
+  var body = [];     // 主体
+  var anno = [];     // 标注
+  var extraBottom = 0;
+
+  /* 判断文字框是否与扇环实体相交（用于标签避让） */
+  function boxHitsBand(cx, cy, w, h, Li, Lo, half){
+    for(var a = 0; a <= 6; a++){
+      for(var q = 0; q <= 2; q++){
+        var x = cx - w/2 + w*a/6;
+        var y = cy - h/2 + h*q/2;
+        var rho = Math.sqrt(x*x + y*y);
+        if(rho >= Li && rho <= Lo && Math.abs(Math.atan2(x, -y)) <= half) return true;
+      }
+    }
+    return false;
+  }
+
+  /* ---------- 主体 ---------- */
+  if(d.kind === 'cylinder'){
+    var W = d.Cb, H = d.l;
+    body.push('<rect x="' + nr(-W/2) + '" y="' + nr(-H) + '" width="' + nr(W) + '" height="' + nr(H) + '"'
+      + ' fill="' + c.fill + '" stroke="' + c.stroke + '" stroke-width="' + nr(sw1) + '" stroke-linejoin="round"/>');
+    anno.push(T(0, -H - fsS * 0.75, '展开矩形　' + fmt(W) + ul + ' × ' + fmt(H) + ul, { anchor:'middle', fill:c.stroke, size:fs }));
+    anno.push(T(0, fsS * 1.2, '↑ 卷起后即为圆柱面（上下底相等）', { anchor:'middle', fill:c.muted, size:fsS }));
+  } else {
+    var Lo = d.Lo, Li = d.Li, theta = d.theta, half = theta / 2;
+    var largeArc = theta > Math.PI ? 1 : 0;
+    var oS = P(Lo, -half), oE = P(Lo, half), iS = P(Li, -half), iE = P(Li, half);
+    var path;
+
+    if(d.kind === 'washer'){
+      path = 'M ' + nr(Lo) + ' 0 A ' + nr(Lo) + ' ' + nr(Lo) + ' 0 1 1 ' + nr(-Lo) + ' 0'
+           + ' A ' + nr(Lo) + ' ' + nr(Lo) + ' 0 1 1 ' + nr(Lo) + ' 0 Z '
+           + 'M ' + nr(Li) + ' 0 A ' + nr(Li) + ' ' + nr(Li) + ' 0 1 0 ' + nr(-Li) + ' 0'
+           + ' A ' + nr(Li) + ' ' + nr(Li) + ' 0 1 0 ' + nr(Li) + ' 0 Z';
+      body.push('<path fill-rule="evenodd" d="' + path + '" fill="' + c.fill + '" stroke="' + c.stroke
+        + '" stroke-width="' + nr(sw1) + '" stroke-linejoin="round"/>');
+    } else if(d.kind === 'cone'){
+      path = 'M 0 0 L ' + nr(oS[0]) + ' ' + nr(oS[1])
+           + ' A ' + nr(Lo) + ' ' + nr(Lo) + ' 0 ' + largeArc + ' 1 ' + nr(oE[0]) + ' ' + nr(oE[1]) + ' Z';
+      body.push('<path d="' + path + '" fill="' + c.fill + '" stroke="' + c.stroke
+        + '" stroke-width="' + nr(sw1) + '" stroke-linejoin="round"/>');
+    } else {
+      path = 'M ' + nr(oS[0]) + ' ' + nr(oS[1])
+           + ' A ' + nr(Lo) + ' ' + nr(Lo) + ' 0 ' + largeArc + ' 1 ' + nr(oE[0]) + ' ' + nr(oE[1])
+           + ' L ' + nr(iE[0]) + ' ' + nr(iE[1])
+           + ' A ' + nr(Li) + ' ' + nr(Li) + ' 0 ' + largeArc + ' 0 ' + nr(iS[0]) + ' ' + nr(iS[1]) + ' Z';
+      body.push('<path d="' + path + '" fill="' + c.fill + '" stroke="' + c.stroke
+        + '" stroke-width="' + nr(sw1) + '" stroke-linejoin="round"/>');
+    }
+
+    /* 外弧 / 内弧 文字标签（内弧标签自动避让实体） */
+    anno.push(T(0, -Lo - fsS * 1.0, '外弧　R外 = ' + fmt(Lo) + ul, { anchor:'middle', fill:c.stroke, size:fs }));
+    if(d.kind !== 'cone'){
+      var innerTxt = '内弧　R内 = ' + fmt(Li) + ul;
+      var innerW = estWidth(innerTxt, fs);
+      var yIn = -Li + fsS * 2.9;
+      var lim = yIn + k * 0.5;
+      while(yIn < lim && boxHitsBand(0, yIn, innerW * 1.08, fs * 1.25, Li, Lo, half)) yIn += fsS * 0.55;
+      if(yIn + fs * 0.4 > b.y1) extraBottom = yIn + fs * 0.4 - b.y1;
+      if(yIn + Li > fsS * 3.2){
+        anno.push('<line x1="0" y1="' + nr(-Li) + '" x2="0" y2="' + nr(yIn - fs * 0.95) + '" stroke="' + c.inner
+          + '" stroke-width="' + nr(sw2) + '" stroke-dasharray="' + nr(fsS * 0.5) + ' ' + nr(fsS * 0.42) + '"/>');
+        anno.push('<circle cx="0" cy="' + nr(-Li) + '" r="' + nr(sw1 * 0.9) + '" fill="' + c.inner + '"/>');
+      }
+      anno.push(T(0, yIn, innerTxt, { anchor:'middle', fill:c.inner, size:fs }));
+    }
+
+    /* 母线（径向宽度）尺寸标注 */
+    if(state.showAxis && d.kind !== 'washer'){
+      var yTopD = -Lo, yBotD = -Li;
+      anno.push('<line x1="0" y1="' + nr(yBotD) + '" x2="0" y2="' + nr(yTopD) + '" stroke="' + c.dim
+        + '" stroke-width="' + nr(sw2) + '" marker-start="url(#ar)" marker-end="url(#ar)"/>');
+      /* 端部横线 */
+      var tw = fsS * 0.42;
+      anno.push('<line x1="' + nr(-tw) + '" y1="' + nr(yTopD) + '" x2="' + nr(tw) + '" y2="' + nr(yTopD) + '" stroke="' + c.dim + '" stroke-width="' + nr(sw2) + '"/>');
+      if(d.kind !== 'cone'){
+        anno.push('<line x1="' + nr(-tw) + '" y1="' + nr(yBotD) + '" x2="' + nr(tw) + '" y2="' + nr(yBotD) + '" stroke="' + c.dim + '" stroke-width="' + nr(sw2) + '"/>');
+      }
+      anno.push(T(fsS * 0.5, (yTopD + yBotD) / 2 + fsS * 0.36, 'l = ' + fmt(d.l) + ul,
+        { anchor:'start', fill:c.dim, size:fsS, weight:600 }));
+    }
+
+    /* 四个角点 */
+    var dots = d.kind === 'cone' ? [oS, oE] : [oS, oE, iS, iE];
+    for(var i = 0; i < dots.length; i++){
+      anno.push('<circle cx="' + nr(dots[i][0]) + '" cy="' + nr(dots[i][1]) + '" r="' + nr(sw1 * 0.9)
+        + '" fill="' + c.stroke + '"/>');
+    }
+  }
+
+  /* ---------- 视图 & 注记 ---------- */
+  var noteLines = state.showNotes ? buildNotes(d, ul) : [];
+  var vbW = b.w + pad * 2;
+  if(noteLines.length){
+    var maxW = 0;
+    for(var j = 0; j < noteLines.length; j++){
+      var wj = estWidth(noteLines[j], j === 0 ? noteFs * 1.2 : noteFs);
+      if(wj > maxW) maxW = wj;
+    }
+    vbW = Math.max(vbW, maxW + pad * 1.5);
+  }
+  var noteLH = noteFs * 1.62;
+  var noteBlockH = noteLines.length ? (noteLines.length * noteLH + noteFs * 0.9) : 0;
+
+  var vb = {
+    x: -vbW / 2,
+    y: b.y0 - pad - noteBlockH,
+    w: vbW,
+    h: b.h + pad * 2 + noteBlockH + extraBottom
+  };
+
+  /* ---------- 组装 ---------- */
+  var out = [];
+  out.push('<defs>');
+  out.push('<marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse"'
+    + ' markerWidth="' + nr(fsS * 0.42) + '" markerHeight="' + nr(fsS * 0.42) + '" orient="auto">'
+    + '<path d="M0 0 L10 5 L0 10 Z" fill="' + c.dim + '"/></marker>');
+  out.push('</defs>');
+  out.push('<rect x="' + nr(vb.x) + '" y="' + nr(vb.y) + '" width="' + nr(vb.w) + '" height="' + nr(vb.h) + '" fill="' + c.panel + '"/>');
+  out = out.concat(body);
+  out = out.concat(anno);
+
+  if(noteLines.length){
+    var tx = vb.x + pad * 0.62;
+    var ty = vb.y + pad * 0.5 + noteFs * 1.15;
+    for(var m = 0; m < noteLines.length; m++){
+      var isTitle = m === 0;
+      out.push(T(tx, ty, noteLines[m], {
+        fill: isTitle ? c.ink : c.muted,
+        size: isTitle ? noteFs * 1.2 : noteFs,
+        weight: isTitle ? 650 : 400
+      }));
+      ty += isTitle ? noteLH * 1.12 : noteLH;
+    }
+  }
+
+  return { markup: out.join(''), fit: vb, noteLines: noteLines };
+}
+
+/* ------------------------------------------------------------------ */
+/* 视图操作                                                             */
+/* ------------------------------------------------------------------ */
+function applyView(){
+  if(!view) return;
+  svgEl.setAttribute('viewBox', nr(view.x) + ' ' + nr(view.y) + ' ' + nr(view.w) + ' ' + nr(view.h));
+}
+
+function clampView(nv){
+  // 放大上限 40 倍，缩小下限 0.15 倍
+  if(!fitView) return nv;
+  var minW = fitView.w / 40, maxW = fitView.w / 0.15;
+  var w = Math.min(maxW, Math.max(minW, nv.w));
+  var s = w / nv.w;
+  return { x: nv.x, y: nv.y, w: w, h: nv.h * s };
+}
+
+function screenPoint(ev){
+  var pt = svgEl.createSVGPoint();
+  pt.x = ev.clientX; pt.y = ev.clientY;
+  var m = svgEl.getScreenCTM();
+  if(!m) return { x:0, y:0 };
+  var p = pt.matrixTransform(m.inverse());
+  return { x:p.x, y:p.y };
+}
+
+function zoomAt(p, factor){
+  if(!view || !fitView) return;
+  var nv = { x:view.x, y:view.y, w:view.w / factor, h:view.h / factor };
+  nv = clampView(nv);
+  var actual = view.w / nv.w;
+  nv.x = p.x - (p.x - view.x) / actual;
+  nv.y = p.y - (p.y - view.y) / actual;
+  view = nv;
+  applyView();
+}
+
+svgEl.addEventListener('wheel', function(ev){
+  if(!view) return;
+  ev.preventDefault();
+  var p = screenPoint(ev);
+  var f = Math.exp(-ev.deltaY * 0.0016);
+  zoomAt(p, f);
+}, { passive:false });
+
+var drag = null;
+svgEl.addEventListener('pointerdown', function(ev){
+  if(!view) return;
+  drag = { cx:ev.clientX, cy:ev.clientY, x:view.x, y:view.y, w:view.w, h:view.h };
+  svgEl.classList.add('grabbing');
+  try { svgEl.setPointerCapture(ev.pointerId); } catch(e){}
+});
+svgEl.addEventListener('pointermove', function(ev){
+  if(!drag) return;
+  var rect = svgEl.getBoundingClientRect();
+  if(!rect.width || !rect.height) return;
+  var s = Math.min(rect.width / drag.w, rect.height / drag.h);
+  if(!isFinite(s) || s <= 0) return;
+  view.x = drag.x - (ev.clientX - drag.cx) / s;
+  view.y = drag.y - (ev.clientY - drag.cy) / s;
+  applyView();
+});
+function endDrag(ev){
+  if(!drag) return;
+  drag = null;
+  svgEl.classList.remove('grabbing');
+  try { svgEl.releasePointerCapture(ev.pointerId); } catch(e){}
+}
+svgEl.addEventListener('pointerup', endDrag);
+svgEl.addEventListener('pointercancel', endDrag);
+svgEl.addEventListener('dblclick', function(){ fitToWindow(); });
+
+function fitToWindow(){
+  if(!fitView) return;
+  view = { x:fitView.x, y:fitView.y, w:fitView.w, h:fitView.h };
+  applyView();
+}
+
+$('#btnFit').addEventListener('click', fitToWindow);
+$('#btnZin').addEventListener('click', function(){
+  if(!view) return;
+  zoomAt({ x:view.x + view.w/2, y:view.y + view.h/2 }, 1.35);
+});
+$('#btnZout').addEventListener('click', function(){
+  if(!view) return;
+  zoomAt({ x:view.x + view.w/2, y:view.y + view.h/2 }, 1/1.35);
+});
+
+/* ------------------------------------------------------------------ */
+/* 结果面板                                                             */
+/* ------------------------------------------------------------------ */
+function renderResults(d){
+  msgsEl.innerHTML = '';
+  if(!d.ok){
+    rlistEl.innerHTML = '';
+    for(var i = 0; i < d.errs.length; i++){
+      msgsEl.insertAdjacentHTML('beforeend', '<div class="msg err">' + esc(d.errs[i]) + '</div>');
+    }
+    return;
+  }
+
+  var ul = unitLabel();
+  function us(s){ return s === '°' ? s : (s ? ' ' + s : ''); }
+
+  var items = [];
+  function row(key, label, val, suffix, hint){
+    items.push({
+      key:!!key, label:label, hint:hint || '',
+      text: fmt(val) + us(suffix),
+      copy: label + ' = ' + fmt(val) + us(suffix)
+    });
+  }
+
+  row(false, '下底半径 R', d.R, ul);
+  row(false, '上底半径 r', d.r, ul);
+  row(true,  '外半径 R外（大弧）', d.Lo, ul);
+  row(true,  '内半径 R内（小弧）', d.Li, ul);
+  row(true,  '圆心角 θ', d.deg, '°');
+  row(false, '圆心角 θ', d.theta, 'rad');
+  row(false, '母线 l', d.l, ul, '径向宽度');
+  row(false, '高 h', d.h, ul);
+  row(false, '外弧长', d.Cb, ul, '= 下底周长');
+  row(false, '内弧长', d.Ct, ul, '= 上底周长');
+  row(false, '外弧弦长', d.outerChord, ul);
+  row(false, '内弧弦长', d.innerChord, ul);
+  row(false, '侧面积', d.area, ul ? ul + '²' : '');
+
+  items.push({
+    key:false, label:'展开图外接尺寸', hint:'宽 × 高',
+    text: fmt(d.bbox.w) + ' × ' + fmt(d.bbox.h) + us(ul),
+    copy: '展开图外接尺寸 = ' + fmt(d.bbox.w) + ' × ' + fmt(d.bbox.h) + us(ul)
+  });
+
+  var html = '';
+  for(var j = 0; j < items.length; j++){
+    var it = items[j];
+    html += '<div class="rrow' + (it.key ? ' key' : '') + '" data-copy="' + esc(it.copy) + '" title="点击复制">'
+      + '<span class="k">' + esc(it.label) + (it.hint ? '<em>' + esc(it.hint) + '</em>' : '') + '</span>'
+      + '<span class="v">' + esc(it.text) + '</span></div>';
+  }
+  rlistEl.innerHTML = html;
+
+  for(var n = 0; n < d.warns.length; n++){
+    msgsEl.insertAdjacentHTML('beforeend', '<div class="msg warn">' + esc(d.warns[n]) + '</div>');
+  }
+  for(var p = 0; p < d.infos.length; p++){
+    msgsEl.insertAdjacentHTML('beforeend', '<div class="msg info">' + esc(d.infos[p]) + '</div>');
+  }
+}
+
+rlistEl.addEventListener('click', function(ev){
+  var el = ev.target.closest ? ev.target.closest('.rrow') : null;
+  if(!el) return;
+  var t = el.getAttribute('data-copy');
+  if(t) copyText(t);
+});
+
+/* ------------------------------------------------------------------ */
+/* 主渲染                                                               */
+/* ------------------------------------------------------------------ */
+function render(){
+  var d = computeModel();
+  lastModel = d;
+  renderResults(d);
+
+  if(!d.ok){
+    svgEl.innerHTML = '';
+    svgEl.removeAttribute('viewBox');
+    fitView = null; view = null;
+    $('#emptyMsg').classList.add('on');
+    return;
+  }
+  $('#emptyMsg').classList.remove('on');
+
+  var built = buildDrawing(d);
+  svgEl.innerHTML = built.markup;
+  fitView = built.fit;
+  view = { x:fitView.x, y:fitView.y, w:fitView.w, h:fitView.h };
+  applyView();
+}
+
+/* ------------------------------------------------------------------ */
+/* 导出                                                                 */
+/* ------------------------------------------------------------------ */
+function downloadSVG(){
+  if(!fitView || !lastModel || !lastModel.ok){ toast('没有可导出的图形'); return; }
+  var clone = svgEl.cloneNode(true);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.removeAttribute('id');
+  clone.removeAttribute('style');
+  clone.removeAttribute('class');
+  clone.removeAttribute('preserveAspectRatio');
+
+  var N = scaleVal();
+  var mmW = fitView.w * UNIT_MM[state.unit] / N;
+  var mmH = fitView.h * UNIT_MM[state.unit] / N;
+
+  clone.setAttribute('viewBox', nr(fitView.x) + ' ' + nr(fitView.y) + ' ' + nr(fitView.w) + ' ' + nr(fitView.h));
+  clone.setAttribute('width', mmW.toFixed(2) + 'mm');
+  clone.setAttribute('height', mmH.toFixed(2) + 'mm');
+
+  var src = new XMLSerializer().serializeToString(clone);
+  src = '<?xml version="1.0" encoding="UTF-8"?>\n' + src;
+
+  var blob = new Blob([src], { type:'image/svg+xml;charset=utf-8' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = lastModel.kind === 'cylinder' ? '圆柱展开图.svg' : '圆台展开图.svg';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 3000);
+  toast('SVG 已下载' + (state.unit === 'none' ? '（按 mm 输出）' : ''));
+}
+
+$('#btnSvg').addEventListener('click', downloadSVG);
+
+$('#btnCopyAll').addEventListener('click', function(){
+  var d = lastModel;
+  if(!d || !d.ok){ toast('没有可复制的数据'); return; }
+  var ul = unitLabel();
+  function us(s){ return s === '°' ? s : (s ? ' ' + s : ''); }
+  var L = ['圆台展开 · 扇环几何数据', '----------------------------'];
+  L.push('下底周长 = ' + fmt(d.Cb) + us(ul));
+  L.push('上底周长 = ' + fmt(d.Ct) + us(ul));
+  L.push('下底半径 R = ' + fmt(d.R) + us(ul));
+  L.push('上底半径 r = ' + fmt(d.r) + us(ul));
+  L.push('母线 l = ' + fmt(d.l) + us(ul));
+  L.push('高 h = ' + fmt(d.h) + us(ul));
+  if(d.kind === 'cylinder'){
+    L.push('展开矩形：长 = ' + fmt(d.Cb) + us(ul) + '，宽 = ' + fmt(d.l) + us(ul));
+  } else {
+    L.push('外半径 R外 = ' + fmt(d.Lo) + us(ul));
+    L.push('内半径 R内 = ' + fmt(d.Li) + us(ul));
+    L.push('圆心角 θ = ' + fmt(d.deg) + '° = ' + fmt(d.theta) + ' rad');
+    L.push('外弧长 = ' + fmt(d.Cb) + us(ul));
+    L.push('内弧长 = ' + fmt(d.Ct) + us(ul));
+    L.push('外弧弦长 = ' + fmt(d.outerChord) + us(ul));
+    L.push('内弧弦长 = ' + fmt(d.innerChord) + us(ul));
+  }
+  L.push('侧面积 = ' + fmt(d.area) + us(ul ? ul + '²' : ''));
+  copyText(L.join('\n'));
+});
+
+/* ------------------------------------------------------------------ */
+/* 事件绑定                                                             */
+/* ------------------------------------------------------------------ */
+function bindSeg(id, key){
+  var box = $(id);
+  box.addEventListener('click', function(ev){
+    var btn = ev.target.closest ? ev.target.closest('button[data-v]') : null;
+    if(!btn) return;
+    var v = btn.getAttribute('data-v');
+    if(state[key] === v) return;
+    state[key] = v;
+    var btns = box.querySelectorAll('button');
+    for(var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i] === btn);
+    syncLabels();
+    render();
+  });
+}
+
+function syncLabels(){
+  var w = { circ:'周长', diam:'直径', rad:'半径' }[state.dim];
+  $('#lbB').textContent = '下底' + w;
+  $('#lbA').textContent = '上底' + w + '（圆锥填 0）';
+  $('#lbC').textContent = state.mode === 'l' ? '母线 l' : '高 h';
+  elC.placeholder = state.mode === 'l' ? '沿侧面的母线长度' : '垂直高度';
+}
+
+bindSeg('#segMode', 'mode');
+bindSeg('#segDim', 'dim');
+
+[elB, elA, elC].forEach(function(el){
+  el.addEventListener('input', render);
+  el.addEventListener('keydown', function(ev){
+    if(ev.key === 'Enter'){ ev.preventDefault(); render(); el.blur(); }
+  });
+});
+
+$('#inScale').addEventListener('input', render);
+$('#selUnit').addEventListener('change', function(){
+  state.unit = this.value;
+  render();
+});
+$('#ckNotes').addEventListener('change', function(){
+  state.showNotes = this.checked;
+  render();
+});
+$('#ckAxis').addEventListener('change', function(){
+  state.showAxis = this.checked;
+  render();
+});
+
+$('#btnSwap').addEventListener('click', function(){
+  var t = elB.value;
+  elB.value = elA.value;
+  elA.value = t;
+  render();
+});
+
+/* 跟随系统深浅色切换重绘（保证导出颜色正确） */
+if(window.matchMedia){
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  var onScheme = function(){ render(); };
+  if(mq.addEventListener) mq.addEventListener('change', onScheme);
+  else if(mq.addListener) mq.addListener(onScheme);
+}
+
+syncLabels();
+render();
+
+})();
+</script>
+</body>
+</html>
