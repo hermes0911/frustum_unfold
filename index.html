@@ -88,6 +88,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .seg button+button{border-left:1px solid var(--line)}
 .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:650}
 
+.field .tip{font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.45}
 .checks{display:flex;flex-direction:column;gap:6px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
 .check{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);cursor:pointer}
 .check input{accent-color:var(--accent);margin:0}
@@ -190,6 +191,18 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
       </div>
     </div>
 
+    <div class="field">
+      <label for="selFont">SVG 导出字体</label>
+      <select id="selFont">
+        <option value="generic">通用 sans-serif（推荐）</option>
+        <option value="yahei">Microsoft YaHei（Windows）</option>
+        <option value="pingfang">PingFang SC（macOS）</option>
+        <option value="noto">Noto Sans CJK SC（Linux）</option>
+        <option value="stack">与网页一致</option>
+      </select>
+      <div class="tip">只影响下载的 SVG：写具体字体名时，目标机器未安装该字体，Illustrator 会提示缺字体。</div>
+    </div>
+
     <div class="checks">
       <label class="check"><input type="checkbox" id="ckNotes" checked> 图中显示参数注记</label>
       <label class="check"><input type="checkbox" id="ckAxis" checked> 标注母线（径向尺寸）</label>
@@ -238,10 +251,26 @@ function $(s){ return document.querySelector(s); }
 var elB = $('#inB'), elA = $('#inA'), elC = $('#inC');
 var svgEl = $('#drawing'), rlistEl = $('#rlist'), msgsEl = $('#msgs');
 
-var state = { mode:'l', dim:'circ', unit:'mm', showNotes:true, showAxis:true };
+var state = { mode:'l', dim:'circ', unit:'mm', showNotes:true, showAxis:true, font:'generic' };
 var fitView = null;   // 自适应视图（用于导出）
 var view = null;      // 当前视图（缩放/平移后）
 var lastModel = null;
+
+/*
+ * 字体：屏幕渲染用完整 CSS 字体栈（浏览器逐级回退，显示最佳）；
+ * 导出的 SVG 必须避开 system-ui / -apple-system 这类 CSS 关键字 ——
+ * 它们不是字体名，Illustrator 等桌面软件会把它们当成真实字体名查找，
+ * 找不到就报“未知问题”。导出版字体在此按需替换为单一真实字体名或通用族。
+ */
+var SCREEN_FONT = "system-ui,-apple-system,'Noto Sans CJK SC','Microsoft YaHei',sans-serif";
+var EXPORT_FONTS = {
+  generic:  'sans-serif',
+  yahei:    "'Microsoft YaHei',sans-serif",
+  pingfang: "'PingFang SC',sans-serif",
+  noto:     "'Noto Sans CJK SC',sans-serif",
+  stack:    SCREEN_FONT
+};
+function exportFont(){ return EXPORT_FONTS[state.font] || EXPORT_FONTS.generic; }
 
 /* ------------------------------------------------------------------ */
 /* 基础工具                                                             */
@@ -439,7 +468,7 @@ function buildDrawing(d){
   var sw2  = k * 0.0016;
   var pad  = k * 0.11;
 
-  var FONT = "system-ui,-apple-system,'Noto Sans CJK SC','Microsoft YaHei',sans-serif";
+  var FONT = SCREEN_FONT;
   function T(x, y, s, opt){
     opt = opt || {};
     return '<text x="' + nr(x) + '" y="' + nr(y) + '"'
@@ -785,6 +814,11 @@ function downloadSVG(){
   clone.removeAttribute('class');
   clone.removeAttribute('preserveAspectRatio');
 
+  /* 导出版字体：把屏幕上的 CSS 字体栈换成 Illustrator 能解析的写法 */
+  var ff = exportFont();
+  var texts = clone.querySelectorAll('text');
+  for(var i = 0; i < texts.length; i++) texts[i].setAttribute('font-family', ff);
+
   var N = scaleVal();
   var mmW = fitView.w * UNIT_MM[state.unit] / N;
   var mmH = fitView.h * UNIT_MM[state.unit] / N;
@@ -886,6 +920,9 @@ $('#ckAxis').addEventListener('change', function(){
   state.showAxis = this.checked;
   render();
 });
+
+/* 导出字体只影响下载的 SVG，无需重绘 */
+$('#selFont').addEventListener('change', function(){ state.font = this.value; });
 
 $('#btnSwap').addEventListener('click', function(){
   var t = elB.value;
