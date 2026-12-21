@@ -1,5 +1,9 @@
 # 圆台展开 · 扇环计算器
 
+[![Deploy to GitHub Pages](https://github.com/hermes0911/frustum_unfold/actions/workflows/pages.yml/badge.svg)](https://github.com/hermes0911/frustum_unfold/actions/workflows/pages.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Vanilla JS](https://img.shields.io/badge/JavaScript-vanilla-f7df1e?logo=javascript&logoColor=black)](index.html)
+
 输入上下底周长（或直径 / 半径）与母线（或高），自动求出圆台展开扇环的内外半径、圆心角、弦长与侧面积，并绘制可导出为 SVG 的展开图。单文件、零依赖，打开网页即可使用。
 
 **在线使用：** https://hermes0911.github.io/frustum_unfold/
